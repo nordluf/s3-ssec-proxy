@@ -1,0 +1,21 @@
+services:
+  s3ssecproxy:
+    image: hlpr/s3-ssec-proxy
+    environment:
+      - S3_ENDPOINT=you.custom.endpoint.com
+      - S3_SSE_KEY=use_random_encryption_secret_key
+    networks:
+      shared-network:
+        aliases:
+          - you.custom.endpoint.com
+
+  # An example service that uses the S3 SSE proxy. Connect there to the HTTP (not HTTPS) endpoint:
+  # http://you.custom.endpoint.com
+  other-service:
+    image: ...
+    networks:
+      shared-network:
+
+networks:
+  shared-network:
+    driver: bridge

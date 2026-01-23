@@ -8,6 +8,7 @@ if (!process.env.S3_ENDPOINT || !process.env.S3_SSE_KEY) {
   process.exit(1);
 }
 
+process.title = 's3-ssec-proxy';
 const S3_ENDPOINT = process.env.S3_ENDPOINT;
 const SSE_KEY = Buffer.from(process.env.S3_SSE_KEY).toString('base64');
 const SSE_KEY_MD5 = hash('md5', process.env.S3_SSE_KEY, 'base64');
@@ -46,13 +47,16 @@ const server = http.createServer((req, res) => {
       res.writeHead(502, { 'Content-Type': 'text/plain' });
       res.end('Bad Gateway');
     } else {
-      console.error(err);
+      console.error('Proxy request error after headers sent:', err);
+      res.destroy();
+      proxyReq.destroy();
     }
   });
 
   req.pipe(proxyReq, { end: true });
   req.on('error', (err) => {
-    console.error(err);
+    console.error('Request error:', err);
+    res.destroy();
     proxyReq.destroy();
   });
 });

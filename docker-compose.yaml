@@ -2,20 +2,26 @@ services:
   s3ssecproxy:
     image: hlpr/s3-ssec-proxy
     environment:
-      - S3_ENDPOINT=you.custom.endpoint.com
       - S3_SSE_KEY=use_random_encryption_secret_key
     networks:
       shared-network:
         aliases:
-          - you.custom.endpoint.com
+          - s3.storage.hostname
 
   # An example service that uses the S3 SSE proxy. Connect there to the HTTP (not HTTPS) endpoint:
-  # http://you.custom.endpoint.com
-  other-service:
-    image: ...
+  # http://s3.storage.hostname/with/extra/url/parts
+  ocis:
+    image: owncloud/ocis:latest
+    environment:
+      - STORAGE_USERS_DRIVER=s3ng
+      - STORAGE_SYSTEM_DRIVER=ocis
+      - STORAGE_USERS_S3NG_ENDPOINT=http://s3.storage.hostname/with/extra/url/parts
+      - STORAGE_USERS_S3NG_REGION=eu-central
+      - STORAGE_USERS_S3NG_ACCESS_KEY=key
+      - STORAGE_USERS_S3NG_SECRET_KEY=secret
+      - STORAGE_USERS_S3NG_BUCKET=your-bucket
     networks:
       shared-network:
 
 networks:
   shared-network:
-    driver: bridge

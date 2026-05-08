@@ -5,7 +5,7 @@ The **S3 SSE-C Proxy** is a specialized HTTP proxy designed to simplify the use 
 
 It acts as middleware that injects the required customer-provided encryption keys into S3 requests. This allows you to use server-side encryption even with clients that do not natively support this feature.
 
-The primary goal of this project is to allow clients like **ownCloud Infinite Scale**—which lack native SSE-C support—to securely store data in S3-compatible storage such as **Hetzner Object Storage**.
+The primary goal of this project is to allow clients like **ownCloud Infinite Scale** - which lack native SSE-C support - to securely store data in S3-compatible storage such as **Hetzner Object Storage**.
 
 ## How to Use
 

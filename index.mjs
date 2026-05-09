@@ -1,3 +1,6 @@
+import { hash } from 'node:crypto';
+import http from 'node:http';
+import https from 'node:https';
 import { Resolver } from 'node:dns/promises';
 
 if (!process.env.S3_SSE_KEY) {
@@ -5,9 +8,9 @@ if (!process.env.S3_SSE_KEY) {
   process.exit(1);
 }
 
+process.title = 's3-ssec-proxy';
 const SSE_KEY = Buffer.from(process.env.S3_SSE_KEY).toString('base64');
-const SSE_KEY_MD5 = Bun.MD5.hash(process.env.S3_SSE_KEY, 'base64');
-
+const SSE_KEY_MD5 = hash('md5', process.env.S3_SSE_KEY, 'base64');
 const DEBUG = process.env.DEBUG && process.env.DEBUG !== 'false';
 const HTTP_PORT = Number(process.env.HTTP_PORT) || 80;
 
@@ -16,46 +19,68 @@ resolver.setServers(['1.1.1.1', '8.8.8.8']);
 
 const hostCache = new Map();
 
-Bun.serve({
-  port: HTTP_PORT,
-  async fetch (req) {
-    const hostname = req.headers.get('host').toLowerCase();
-
-    if (!hostname) {
-      return new Response('Missing Host header', { status: 400 });
-    }
-
-    if (!hostCache.has(hostname)) {
-      await resolveHostname(hostname);
-    }
-    const record = hostCache.get(hostname);
-    if (!record || !record.ips.length) {
-      return new Response('Bad Gateway: DNS resolution failed', { status: 502 });
-    }
-
-    record.position = (record.position + 1) % record.ips.length;
-    record.used = true;
-
-    const headers = new Headers(req.headers);
-    headers.set('x-amz-server-side-encryption-customer-algorithm', 'AES256');
-    headers.set('x-amz-server-side-encryption-customer-key', SSE_KEY);
-    headers.set('x-amz-server-side-encryption-customer-key-MD5', SSE_KEY_MD5);
-
-    try {
-      const url = new URL(req.url);
-      return await fetch(`https://${record.ips[record.position]}${url.pathname}${url.search}`, {
-        method: req.method,
-        headers,
-        body: req.body,
-        redirect: 'manual',
-        tls: { servername: hostname }
-      });
-    } catch (err) {
-      console.error(`Proxy error for ${hostname}:`, err);
-      return new Response('Bad Gateway', { status: 502 });
-    }
+const server = http.createServer(async (req, res) => {
+  const hostname = req.headers.host;
+  if (!hostname) {
+    console.error('Request missing Host header');
+    res.writeHead(400, { 'Content-Type': 'text/plain' });
+    res.end('Missing Host header');
+    return;
   }
+
+  if (!hostCache.has(hostname)) {
+    await resolveHostname(hostname);
+  }
+  const record = hostCache.get(hostname);
+  if (!record) {
+    res.writeHead(502, { 'Content-Type': 'text/plain' });
+    res.end('Bad Gateway: DNS resolution failed');
+    return;
+  }
+
+  record.used = true;
+  const ip = record.ips[record.position];
+  record.position = (record.position + 1) % record.ips.length;
+
+  const options = {
+    hostname: ip,
+    port: 443,
+    path: req.url,
+    method: req.method,
+    headers: {
+      ...req.headers,
+      'x-amz-server-side-encryption-customer-algorithm': 'AES256',
+      'x-amz-server-side-encryption-customer-key': SSE_KEY,
+      'x-amz-server-side-encryption-customer-key-MD5': SSE_KEY_MD5
+    },
+    servername: hostname
+  };
+
+  const proxyReq = https.request(options, (proxyRes) => {
+    res.writeHead(proxyRes.statusCode, proxyRes.headers);
+    proxyRes.pipe(res, { end: true });
+  });
+
+  proxyReq.on('error', (err) => {
+    console.error(`Proxy request error for ${hostname}:`, err);
+    if (!res.headersSent) {
+      res.writeHead(502, { 'Content-Type': 'text/plain' });
+      res.end('Bad Gateway');
+    } else {
+      res.end();
+      proxyReq.end();
+    }
+  });
+
+  req.pipe(proxyReq, { end: true });
+  req.on('error', (err) => {
+    console.error('Request error:', err);
+    res.end();
+    proxyReq.end();
+  });
 });
+
+server.listen(HTTP_PORT, () => console.log('Proxying ...'));
 
 async function resolveHostname (hostname) {
   try {
